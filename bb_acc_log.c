@@ -22,6 +22,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 
 #define BB_ACC_MAX_LOG_FILE_NAME 500
 struct bb_acc_logCtl {
@@ -122,6 +123,16 @@ bb_acc_logInit(char *main_file_name, char *resp_file_name, uint64_t size, int le
 		logCtl.maxSize = size;
 		logCtl.level = level;
 		logCtl.vfiopciMode = vfiopciMode;
+
+		/*
+		 * The logs may contain sensitive device state, so restrict them
+		 * to the owner (root). Set the mode explicitly in case the files
+		 * already existed with broader permissions.
+		 */
+		if ((fchmod(fileno(fp), 0600) != 0) ||
+				(fchmod(fileno(fp_2), 0600) != 0))
+			perror("Failed to restrict log file permissions");
+
 		fseek(fp, 0, SEEK_END);
 		fseek(fp_2, 0, SEEK_END);
 	}

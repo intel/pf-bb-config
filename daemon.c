@@ -16,6 +16,9 @@
 *
 *******************************************************************************/
 
+/* Required for struct ucred and SO_PEERCRED. */
+#define _GNU_SOURCE
+
 #include <stdlib.h>
 #include <stdint.h>
 #include <dirent.h>
@@ -27,6 +30,7 @@
 #include <stdbool.h>
 #include <limits.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <errno.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -165,6 +169,28 @@ unix_channel_srv_init(hw_device *dev)
 
 	LOG(DEBUG, "cli channel init");
 
+	/*
+	 * Create the control socket in a root-owned runtime directory so that
+	 * unprivileged users cannot pre-create, replace or probe the socket.
+	 * The directory is forced to be owned by root and only accessible by
+	 * root (0700), even if it already exists.
+	 */
+	if ((mkdir(UNIX_CHANNEL_DIR, 0700) == -1) && (errno != EEXIST)) {
+		LOG(ERR, "cli channel: failed to create %s (%s)",
+				UNIX_CHANNEL_DIR, strerror(errno));
+		return -1;
+	}
+	if (chown(UNIX_CHANNEL_DIR, 0, 0) == -1) {
+		LOG(ERR, "cli channel: failed to set owner of %s (%s)",
+				UNIX_CHANNEL_DIR, strerror(errno));
+		return -1;
+	}
+	if (chmod(UNIX_CHANNEL_DIR, 0700) == -1) {
+		LOG(ERR, "cli channel: failed to set mode of %s (%s)",
+				UNIX_CHANNEL_DIR, strerror(errno));
+		return -1;
+	}
+
 	len = snprintf(unix_channel_file, UNIX_CHANNEL_FILE_LEN,
 			"%s.%s.sock", UNIX_CHANNEL_PATH, dev->pci_address);
 	if ((len < 0) || (len >= UNIX_CHANNEL_FILE_LEN)) {
@@ -200,6 +226,19 @@ unix_channel_srv_init(hw_device *dev)
 		return -1;
 	}
 
+	/*
+	 * Explicitly restrict the socket to the owner (root) after bind().
+	 * Fail closed: if the permissions cannot be tightened, close and
+	 * remove the socket rather than exposing a world-accessible endpoint.
+	 */
+	if (chmod(unix_channel_file, 0600) == -1) {
+		LOG(ERR, "cli channel: failed to set socket mode (%s)",
+				strerror(errno));
+		close(fd);
+		unlink(unix_channel_file);
+		return -1;
+	}
+
 	/* supports only one client connection at a time */
 	rc = listen(fd, 1);
 	if (rc < 0) {
@@ -218,6 +257,8 @@ unix_channel_srv_rx(int fd, struct cmdReq *req)
 {
 	int rc;
 	int client_fd;
+	struct ucred peer_cred;
+	socklen_t cred_len = sizeof(peer_cred);
 
 	LOG(DEBUG, "data received on cli channel");
 
@@ -227,6 +268,25 @@ unix_channel_srv_rx(int fd, struct cmdReq *req)
 		return -1;
 	}
 	LOG(DEBUG, "client connected fd: %d", client_fd);
+
+	/*
+	 * Authenticate the peer before receiving or dispatching any command.
+	 * Only root (uid 0) is allowed to control the daemon. Fail closed on
+	 * any error retrieving the peer credentials.
+	 */
+	if (getsockopt(client_fd, SOL_SOCKET, SO_PEERCRED, &peer_cred,
+			&cred_len) < 0) {
+		LOG(ERR, "cli channel: failed to get peer credentials (%s)",
+				strerror(errno));
+		close(client_fd);
+		return -1;
+	}
+	if (peer_cred.uid != 0) {
+		LOG(ERR, "cli channel: rejected unauthorized client (uid: %u, pid: %d)",
+				peer_cred.uid, peer_cred.pid);
+		close(client_fd);
+		return -1;
+	}
 
 	rc = recv(client_fd, req, sizeof(struct cmdReq), 0);
 	if (rc < 0) {
@@ -443,7 +503,10 @@ daemonize(hw_device *dev)
 	if (pid > 0)
 		exit(EXIT_SUCCESS);
 
-	umask(0);
+	/* Restrict default permissions so created files/sockets are not
+	 * accessible by group or other (owner-only).
+	 */
+	umask(0077);
 
 	/* do not let the child to become orphan */
 	sid = setsid();

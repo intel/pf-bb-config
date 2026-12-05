@@ -19,7 +19,8 @@
 #ifndef __PF_BB_CONFIG_CLI_H__
 #define __PF_BB_CONFIG_CLI_H__
 
-#define UNIX_CHANNEL_PATH  "/tmp/pf_bb_config"
+#define UNIX_CHANNEL_DIR   "/run/pf_bb_config"
+#define UNIX_CHANNEL_PATH  UNIX_CHANNEL_DIR "/pf_bb_config"
 #define UNIX_CHANNEL_FILE_LEN  64
 
 #define NO_WAIT_ON_RESP 0

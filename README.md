@@ -324,6 +324,10 @@ following command:
 
 When running in daemon mode (VFIO mode) the pf_bb_config application is running as a service and
 exposes a socket for CLI interaction.
+The control socket is created in the root-owned runtime directory `/run/pf_bb_config/` with mode
+`0600`, and the daemon verifies the connecting client's credentials (`SO_PEERCRED`): only processes
+running as root (uid 0) are allowed to issue commands. The main and response log files in
+`/var/log/` are likewise created with mode `0600`.
 This can notably being used for telemetry, register dump capture or other interactions at run time:
 - RESET_MODE_CMD_ID -> To set reset mode of ACC devices (pf_flr / cluster_reset).
 - AUTO_RESET_CMD_ID -> To set auto reset mode of ACC devices (on / off).

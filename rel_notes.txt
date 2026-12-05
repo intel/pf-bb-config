@@ -1,6 +1,13 @@
 pf_bb_config Release Note
 =========================
 
+26.11 new features and fixes
+----------------------------
+
+* Vulnerability: Access limitation to CLI socket and log file.
+Now using root-owned runtime directory `/run/pf_bb_config/` with mode
++`0600` being enforced for CLI socket and log file.
+
 26.07 new features and fixes
 ----------------------------
 * Vulnerability: Update to PF2VF comms to expose all FFT windows settings.
@@ -25,7 +32,6 @@ pf_bb_config Release Note
 ----------------------------
 * VRB2: Allow for extra time when updating Power Gating to avoid potential condition when
   status is not updated fast enough.
-* Minor documentation update.
 
 24.11 new features and fixes
 ----------------------------
